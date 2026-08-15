@@ -2,7 +2,6 @@ package commands
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"ctrwatch/src/config"
@@ -27,7 +26,7 @@ func resolveTaggedServers(tag string) ([]config.Server, error) {
 	}
 	var matched []config.Server
 	for _, s := range cfg.Servers {
-		if slices.Contains(s.Tags, tag) {
+		if s.Tag == tag {
 			matched = append(matched, s)
 		}
 	}

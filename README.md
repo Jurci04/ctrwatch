@@ -93,7 +93,7 @@ Four views, switchable with `←`/`→`:
 | Logs | Live log output, split-screen for focused container |
 | PS | Container list with name, ID, image, state, status |
 | Stats | CPU/memory list; focus a container for inspect, diff, and processes |
-| Servers | Browse and connect to remote servers from config |
+| Servers | Browse and edit tagged container groups across runtime endpoints |
 
 Press `m` in the unfocused log view to open a container selector with `[x]`
 checkboxes. Only checked containers appear in the split-screen panels. Hidden
@@ -104,6 +104,7 @@ full-panel logs.
 Keys:
 
 - `↑`/`↓`: select container
+- `PgUp`/`PgDn`: move one page in the current view
 - `←`/`→`: switch view
 - `enter`: focus/unfocus selected container
 - `esc`: unfocus / close container selector
@@ -123,9 +124,11 @@ First run:
 ctrwatch config init
 ```
 
-Or open `ctrwatch`, switch to Servers, and press `e` to create `ctrwatch.yaml`
-from the TUI. Use `tab`/`shift+tab` to navigate fields, `ctrl+a` to cycle SSH
-aliases from `~/.ssh/config`, and `ctrl+p` to discover running containers.
+Or open `ctrwatch`, switch to Servers, select `Add server`, and press `enter`
+to create or extend `ctrwatch.yaml` from the TUI. Tags are edited directly on
+each server entry, and the same container can appear under several tags. Use
+`tab`/`shift+tab` to navigate fields, `ctrl+a` to cycle SSH aliases from
+`~/.ssh/config`, and `ctrl+p` to select discovered running containers.
 
 For SSH troubleshooting, run with `CTRWATCH_DEBUG=1`; debug logs are appended to
 `./logs/app.log`.
@@ -138,20 +141,20 @@ servers:
     containers:
       - api
       - worker
-    tags: [dev]
+    tag: dev
 
   - host: localhost
     socket: /run/user/1000/podman/podman.sock
     containers:
       - podman-api
-    tags: [dev]
+    tag: dev
 
   - host: user@example.com
     socket: /run/podman/podman.sock
     containers:
       - web
       - jobs
-    tags: [prod]
+    tag: prod
 ```
 
 `interval` controls TUI stats polling and defaults to `10s` when omitted.
@@ -181,7 +184,7 @@ servers:
     containers:
       - api
       - worker
-    tags: [prod]
+    tag: prod
 ```
 
 Containers can also specify a socket directly:
@@ -215,6 +218,9 @@ ctrwatch import compose.yaml --tag dev
 ctrwatch import api.container --tag dev
 ctrwatch import app.kube --tag dev
 ```
+
+Without `--tag`, imports use the `default` tag. Repeated imports
+add container memberships instead of replacing existing ones.
 
 Import currently running local containers:
 
@@ -262,14 +268,14 @@ servers:
     socket: /var/run/docker.sock
     containers:
       - web
-    tags: [prod]
+    tag: prod
 
   - host: prod-api
     socket: /run/user/1000/podman/podman.sock
     containers:
       - api
       - worker
-    tags: [prod]
+    tag: prod
 ```
 
 Runtime selection is explicit so one shell environment cannot hide Docker or

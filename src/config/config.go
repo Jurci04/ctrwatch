@@ -43,7 +43,7 @@ type Server struct {
 	Host       string   `yaml:"host,omitempty"`
 	Socket     string   `yaml:"socket,omitempty"`
 	Containers []string `yaml:"containers"`
-	Tags       []string `yaml:"tags,omitempty"`
+	Tag        string   `yaml:"tag,omitempty"`
 }
 
 // ConfigPath returns the config file path from CTRWATCH_CONFIG or the default.
@@ -98,7 +98,7 @@ func Save(path string, cfg *Config) error {
 	return nil
 }
 
-// MergeServer adds or replaces a server matching host, socket, and tags.
+// MergeServer adds or merges a server matching host, socket, and tag.
 func MergeServer(cfg *Config, server Server) {
 	if IsLocalHost(server.Host) {
 		server.Host = "localhost"
@@ -110,9 +110,11 @@ func MergeServer(cfg *Config, server Server) {
 		if IsLocalHost(host) {
 			host = "localhost"
 		}
-		if host == server.Host && s.Socket == server.Socket && slices.Equal(s.Tags, server.Tags) {
+		if host == server.Host && s.Socket == server.Socket && s.Tag == server.Tag {
 			cfg.Servers[i].Host = server.Host
-			cfg.Servers[i].Containers = server.Containers
+			cfg.Servers[i].Containers = append(cfg.Servers[i].Containers, server.Containers...)
+			slices.Sort(cfg.Servers[i].Containers)
+			cfg.Servers[i].Containers = slices.Compact(cfg.Servers[i].Containers)
 			return
 		}
 	}

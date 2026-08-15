@@ -42,7 +42,7 @@ func runConfigCheck(args []string) error {
 		if cfgpkg.IsLocalHost(host) {
 			host = "localhost"
 		}
-		fmt.Printf("- %s %s containers=%d tags=%s\n", host, s.Socket, len(s.Containers), strings.Join(s.Tags, ","))
+		fmt.Printf("- %s %s containers=%d tag=%s\n", host, s.Socket, len(s.Containers), s.Tag)
 	}
 	return nil
 }
@@ -83,7 +83,7 @@ func runConfigInit(args []string, in io.Reader, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		tagText, err := prompt(out, r, "Tags [dev]", "dev")
+		tagText, err := prompt(out, r, "Tag [default]", "default")
 		if err != nil {
 			return err
 		}
@@ -91,7 +91,7 @@ func runConfigInit(args []string, in io.Reader, out io.Writer) error {
 			Host:       host,
 			Socket:     socket,
 			Containers: cfgpkg.SplitList(containerText),
-			Tags:       cfgpkg.SplitList(tagText),
+			Tag:        tagText,
 		})
 
 		more, err := prompt(out, r, "Add another server? [y/N]", "")

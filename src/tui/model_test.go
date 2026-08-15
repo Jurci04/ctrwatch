@@ -45,6 +45,84 @@ func TestViewLayoutInvariants(t *testing.T) {
 	}
 }
 
+func TestViewsFitAfterNarrowResize(t *testing.T) {
+	m := testModel([]string{"api", "worker", "db", "cache"})
+	m.servers = []config.Server{{Tag: "dev", Host: "localhost", Containers: []string{"api"}}}
+	m.serverStates = make([]serverState, len(m.servers))
+	m.Update(tea.WindowSizeMsg{Width: 32, Height: 12})
+
+	for _, viewType := range []viewType{viewLogs, viewPS, viewStats, viewServers} {
+		m.view = viewType
+		m.selected = 0
+		lines := strings.Split(m.View(), "\n")
+		if len(lines) != 12 {
+			t.Fatalf("view %d height = %d, want 12", viewType, len(lines))
+		}
+		for _, line := range lines {
+			if width := lipgloss.Width(line); width > 30 {
+				t.Fatalf("view %d line width = %d, want <= 30: %q", viewType, width, line)
+			}
+		}
+	}
+}
+
+func TestPaginationUsesPerViewRowHeights(t *testing.T) {
+	containers := []string{"api", "worker", "db", "cache", "proxy", "queue", "cron", "mail", "search", "metrics"}
+	m := testModel(containers)
+	m.width = 80
+	m.height = 14
+
+	for _, tt := range []struct {
+		view viewType
+		want int
+	}{
+		{viewLogs, 2},
+		{viewPS, 7},
+		{viewStats, 7},
+	} {
+		m.view = tt.view
+		m.logSelectorOpen = false
+		if got := m.pageSize(); got != tt.want {
+			t.Fatalf("pageSize(%d) = %d, want %d", tt.view, got, tt.want)
+		}
+	}
+
+	m.view = viewServers
+	m.servers = make([]config.Server, len(containers))
+	m.serverStates = make([]serverState, len(containers))
+	if got := m.pageSize(); got != 6 {
+		t.Fatalf("server page size = %d, want 6", got)
+	}
+
+	m.view = viewLogs
+	m.selected = 0
+	m.Update(tea.KeyMsg{Type: tea.KeyPgDown})
+	if m.selected != 2 {
+		t.Fatalf("log page down selected %d, want 2", m.selected)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if got := m.pageSize(); got != 4 {
+		t.Fatalf("resized log page size = %d, want 4", got)
+	}
+}
+
+func TestVisibleRangeIsPageAligned(t *testing.T) {
+	for _, tt := range []struct {
+		selected  int
+		wantStart int
+		wantEnd   int
+	}{
+		{0, 0, 3},
+		{4, 3, 6},
+		{9, 9, 10},
+	} {
+		start, end := visibleRange(10, 3, tt.selected)
+		if start != tt.wantStart || end != tt.wantEnd {
+			t.Fatalf("visibleRange selected %d = %d:%d, want %d:%d", tt.selected, start, end, tt.wantStart, tt.wantEnd)
+		}
+	}
+}
+
 func TestTUILogHelpers(t *testing.T) {
 	if got := cleanLine("\x1b[31mred\x1b[0m\r\tok"); got != "red    ok" {
 		t.Fatalf("cleanLine = %q, want %q", got, "red    ok")
@@ -148,8 +226,8 @@ func TestServersViewShowsStatusAndError(t *testing.T) {
 	m.height = 20
 	m.selected = 1
 	m.servers = []config.Server{
-		{Host: "prod", Socket: "/var/run/docker.sock", Containers: []string{"api"}},
-		{Host: "", Socket: "/run/user/1000/podman/podman.sock", Containers: []string{"worker"}},
+		{Host: "prod", Socket: "/var/run/docker.sock", Containers: []string{"api"}, Tag: "default"},
+		{Host: "", Socket: "/run/user/1000/podman/podman.sock", Containers: []string{"worker"}, Tag: "default"},
 	}
 	m.serverStates = []serverState{
 		{status: "connected"},
@@ -169,6 +247,10 @@ func TestServersViewShowsStatusAndError(t *testing.T) {
 	if !strings.Contains(view, "last error: ssh timeout") {
 		t.Fatalf("servers view missing last error:\n%s", view)
 	}
+	tagPos, hostPos := strings.Index(view, "TAG"), strings.Index(view, "HOST")
+	if tagPos < 0 || hostPos < 0 || tagPos > hostPos {
+		t.Fatalf("tag is not the first table column:\n%s", view)
+	}
 }
 
 func TestViewSwitching(t *testing.T) {
@@ -185,7 +267,7 @@ func TestViewSwitching(t *testing.T) {
 		}
 	}
 
-	// Left wraps around: from viewLogs(0), left→viewServers(3)→viewStats(2)→viewPS(1)→viewLogs(0)
+	// Left wraps around through all four views.
 	leftViews := []viewType{viewServers, viewStats, viewPS, viewLogs}
 	for _, want := range leftViews {
 		m.Update(tea.KeyMsg{Type: tea.KeyLeft})
@@ -375,7 +457,7 @@ func TestViewClearsFocusWhenServerSelectionExceedsContainers(t *testing.T) {
 	m.height = 24
 
 	view := m.View()
-	if !strings.Contains(view, "servers") {
+	if !strings.Contains(view, "Servers") {
 		t.Fatalf("view missing servers header:\n%s", view)
 	}
 	if m.focused {
@@ -431,14 +513,14 @@ func TestServerViewCanCreateConfig(t *testing.T) {
 	}
 	keys := []tea.KeyMsg{
 		{Type: tea.KeyCtrlU},
+		{Type: tea.KeyRunes, Runes: []rune("prod")},
+		{Type: tea.KeyTab},
+		{Type: tea.KeyCtrlU},
 		{Type: tea.KeyRunes, Runes: []rune("prod-api")},
 		{Type: tea.KeyTab},
 		{Type: tea.KeyRunes, Runes: []rune("/run/user/1000/podman/podman.sock")},
 		{Type: tea.KeyTab},
 		{Type: tea.KeyRunes, Runes: []rune("api, worker")},
-		{Type: tea.KeyTab},
-		{Type: tea.KeyCtrlU},
-		{Type: tea.KeyRunes, Runes: []rune("prod")},
 		{Type: tea.KeyEnter},
 	}
 	for _, key := range keys {
@@ -454,7 +536,44 @@ func TestServerViewCanCreateConfig(t *testing.T) {
 	if got.Host != "prod-api" || got.Socket != "/run/user/1000/podman/podman.sock" {
 		t.Fatalf("server = %+v", got)
 	}
+	if got.Tag != "prod" {
+		t.Fatalf("tag = %q, want prod", got.Tag)
+	}
 	if !strings.Contains(m.View(), "prod-api") {
 		t.Fatalf("view missing server:\n%s", m.View())
+	}
+}
+
+func TestServerAddRowOpensSetup(t *testing.T) {
+	m := NewModel(nil, nil, runtime.LogOptions{}, 0, []config.Server{{Tag: "dev", Containers: []string{"api"}}})
+	m.view = viewServers
+	m.selected = len(m.servers)
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if !m.setupActive {
+		t.Fatal("add server row did not open setup")
+	}
+}
+
+func TestContainerPickerRemovesMembership(t *testing.T) {
+	m := NewModel(nil, nil, runtime.LogOptions{}, 0, []config.Server{{
+		Host: "localhost", Containers: []string{"api", "worker"}, Tag: "default",
+	}})
+	m.startEditSetup(0)
+	m.Update(discoveredContainersMsg{names: []string{"api", "worker"}, socket: "/var/run/docker.sock"})
+	if !m.setupContainerPicker {
+		t.Fatal("container picker did not open")
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("d")})
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if got := m.setupInputs[3].Value(); got != "worker" {
+		t.Fatalf("containers = %q, want worker", got)
+	}
+}
+
+func TestTaggedContainerKeysKeepDuplicateMembershipsSeparate(t *testing.T) {
+	m := testModel(nil)
+	m.containers = []string{"shop/docker/api"}
+	if got := m.taggedContainerKey("shop", "docker", "api"); got != "shop/docker/api#2" {
+		t.Fatalf("key = %q, want shop/docker/api#2", got)
 	}
 }

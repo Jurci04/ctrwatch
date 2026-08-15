@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,19 +16,26 @@ import (
 )
 
 func (m *Model) initInputs() {
-	placeholders := []string{"localhost or SSH alias", "blank = default runtime socket", "comma-separated", "comma-separated"}
-	values := []string{"localhost", "", "", "dev"}
+	placeholders := []string{"tag name", "localhost or SSH alias", "blank = default runtime socket", "comma-separated"}
+	values := []string{"default", "localhost", "", ""}
 	if m.setupEditIdx >= 0 {
 		s := m.servers[m.setupEditIdx]
-		values = []string{s.Host, s.Socket, strings.Join(s.Containers, ", "), strings.Join(s.Tags, ", ")}
+		values = []string{tagName(s), s.Host, s.Socket, strings.Join(s.Containers, ", ")}
 	}
 	for i := range m.setupInputs {
 		ti := textinput.New()
 		ti.Placeholder = placeholders[i]
 		ti.SetValue(values[i])
+		ti.Width = max(m.width-18, 8)
 		m.setupInputs[i] = ti
 	}
 	m.setupInputs[0].Focus()
+}
+
+func (m *Model) resizeInputs() {
+	for i := range m.setupInputs {
+		m.setupInputs[i].Width = max(m.width-18, 8)
+	}
 }
 
 func (m *Model) startSetup() {
@@ -37,6 +45,7 @@ func (m *Model) startSetup() {
 	m.setupHosts = nil
 	m.setupEditIdx = -1
 	m.setupHostIdx = 0
+	m.setupContainerPicker = false
 	m.detectedSocks = runtime.ExistingDefaultSockets()
 	m.initInputs()
 }
@@ -48,11 +57,15 @@ func (m *Model) startEditSetup(idx int) {
 	m.setupHosts = nil
 	m.setupEditIdx = idx
 	m.setupHostIdx = 0
+	m.setupContainerPicker = false
 	m.detectedSocks = runtime.ExistingDefaultSockets()
 	m.initInputs()
 }
 
 func (m *Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.setupContainerPicker {
+		return m.updateContainerPicker(msg)
+	}
 	switch msg.String() {
 	case "ctrl+c":
 		m.disconnectAll()
@@ -72,7 +85,7 @@ func (m *Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.setupInputs[m.setupField].Focus()
 		return m, nil
 	case "ctrl+a":
-		if m.setupField == 0 {
+		if m.setupField == 1 {
 			if m.setupHosts == nil {
 				hosts, err := config.SSHConfigHosts()
 				if err != nil {
@@ -83,16 +96,16 @@ func (m *Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.setupHostIdx = 0
 			}
 			if len(m.setupHosts) > 0 {
-				m.setupInputs[0].SetValue(m.setupHosts[m.setupHostIdx])
+				m.setupInputs[1].SetValue(m.setupHosts[m.setupHostIdx])
 				m.setupHostIdx = (m.setupHostIdx + 1) % len(m.setupHosts)
 				m.setupMessage = fmt.Sprintf("SSH alias %d/%d", m.setupHostIdx, len(m.setupHosts))
 			}
 		}
 		return m, nil
 	case "ctrl+p":
-		if m.setupField == 2 {
+		if m.setupField == 3 {
 			m.setupMessage = "discovering containers..."
-			return m, m.discoverContainers(strings.TrimSpace(m.setupInputs[1].Value()))
+			return m, m.discoverContainers(strings.TrimSpace(m.setupInputs[2].Value()))
 		}
 		return m, nil
 	case "enter":
@@ -112,21 +125,23 @@ func (m *Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m *Model) saveSetup() tea.Cmd {
 	server := config.Server{
-		Host:       strings.TrimSpace(m.setupInputs[0].Value()),
-		Socket:     strings.TrimSpace(m.setupInputs[1].Value()),
-		Containers: config.SplitList(m.setupInputs[2].Value()),
-		Tags:       config.SplitList(m.setupInputs[3].Value()),
+		Tag:        strings.TrimSpace(m.setupInputs[0].Value()),
+		Host:       strings.TrimSpace(m.setupInputs[1].Value()),
+		Socket:     strings.TrimSpace(m.setupInputs[2].Value()),
+		Containers: config.SplitList(m.setupInputs[3].Value()),
 	}
 	if server.Host == "" {
 		server.Host = "localhost"
 	}
 	if len(server.Containers) == 0 {
 		m.setupMessage = "containers are required"
-		m.setupField = 2
+		m.setupField = 3
 		return nil
 	}
-	if len(server.Tags) == 0 {
-		server.Tags = []string{"dev"}
+	if server.Tag == "" {
+		m.setupMessage = "tag name is required"
+		m.setupField = 0
+		return nil
 	}
 
 	var cfg *config.Config
@@ -172,7 +187,7 @@ func (m *Model) saveSetup() tea.Cmd {
 }
 
 func (m *Model) discoverContainers(socket string) tea.Cmd {
-	host := strings.TrimSpace(m.setupInputs[0].Value())
+	host := strings.TrimSpace(m.setupInputs[1].Value())
 	return func() tea.Msg {
 		socketPath := socket
 		if socketPath == "" {
@@ -217,4 +232,79 @@ func (m *Model) discoverContainers(socket string) tea.Cmd {
 		}
 		return discoveredContainersMsg{names: names, socket: socketPath}
 	}
+}
+
+func (m *Model) applyDiscoveredContainers(msg discoveredContainersMsg) {
+	if msg.err != nil {
+		m.setupMessage = fmt.Sprintf("discovery: %v", msg.err)
+		return
+	}
+	if len(msg.names) == 0 {
+		m.setupMessage = "no running containers found"
+		return
+	}
+	existing := config.SplitList(m.setupInputs[3].Value())
+	seen := make(map[string]bool, len(existing)+len(msg.names))
+	for _, name := range existing {
+		seen[name] = true
+	}
+	for _, name := range msg.names {
+		if !seen[name] {
+			existing = append(existing, name)
+			seen[name] = true
+		}
+	}
+	slices.Sort(existing)
+	m.setupContainerNames = existing
+	m.setupContainerOn = seen
+	m.setupContainerIdx = 0
+	m.setupContainerPicker = true
+	m.setupMessage = fmt.Sprintf("found %d containers on %s", len(msg.names), msg.socket)
+}
+
+func (m *Model) updateContainerPicker(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch msg.String() {
+	case "ctrl+c":
+		m.disconnectAll()
+		m.cancel()
+		return m, tea.Quit
+	case "esc":
+		m.setupContainerPicker = false
+	case "up":
+		if len(m.setupContainerNames) > 0 {
+			m.setupContainerIdx = (m.setupContainerIdx + len(m.setupContainerNames) - 1) % len(m.setupContainerNames)
+		}
+	case "down":
+		if len(m.setupContainerNames) > 0 {
+			m.setupContainerIdx = (m.setupContainerIdx + 1) % len(m.setupContainerNames)
+		}
+	case "pgup":
+		m.setupContainerIdx = max(0, m.setupContainerIdx-m.pageSize())
+	case "pgdown":
+		if len(m.setupContainerNames) > 0 {
+			m.setupContainerIdx = min(m.setupContainerIdx+m.pageSize(), len(m.setupContainerNames)-1)
+		}
+	case "d":
+		if len(m.setupContainerNames) > 0 {
+			name := m.setupContainerNames[m.setupContainerIdx]
+			m.setupContainerOn[name] = !m.setupContainerOn[name]
+		}
+	case "enter":
+		var selected []string
+		for _, name := range m.setupContainerNames {
+			if m.setupContainerOn[name] {
+				selected = append(selected, name)
+			}
+		}
+		m.setupInputs[3].SetValue(strings.Join(selected, ", "))
+		m.setupContainerPicker = false
+	}
+	return m, nil
+}
+
+func tagName(server config.Server) string {
+	if server.Tag == "" {
+		return "default"
+	}
+	return server.Tag
 }

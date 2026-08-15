@@ -55,7 +55,7 @@ type namedContainer struct {
 func RunImport(args []string) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	fromRunning := fs.Bool("from-running", false, "import currently running containers")
-	tag := fs.String("tag", "dev", "tag for imported containers")
+	tag := fs.String("tag", "default", "tag for imported containers")
 	output := fs.String("output", config.ConfigPath(), "config file to update")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -89,7 +89,7 @@ func RunImport(args []string) error {
 	config.MergeServer(cfg, config.Server{
 		Host:       "localhost",
 		Containers: containers,
-		Tags:       []string{*tag},
+		Tag:        *tag,
 	})
 	if err := config.Save(*output, cfg); err != nil {
 		return err

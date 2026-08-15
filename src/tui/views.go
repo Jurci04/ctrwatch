@@ -31,13 +31,14 @@ func viewHeader(v viewType, w int) string {
 		}
 	}
 	line := strings.Join(tabs, " │ ")
+	line = truncate(line, w)
 	pad := max(0, w-lipgloss.Width(line))
 	return line + strings.Repeat(" ", pad)
 }
 
 func (m *Model) View() string {
 	m.clampSelected()
-	if len(m.containers) == 0 {
+	if len(m.containers) == 0 && m.view != viewServers {
 		return m.emptyView()
 	}
 
@@ -46,23 +47,23 @@ func (m *Model) View() string {
 		mode = m.containers[m.selected]
 	}
 	head := fmt.Sprintf(" ctrwatch  %s  ", mode)
-	nav := "←→ views  ↑↓ select  enter focus  q quit"
+	nav := "←→ views  ↑↓ select  pg↑↓ page  enter focus  q quit"
 	switch {
 	case m.view == viewLogs && m.focused:
-		nav = "↑↓ select  esc unfocus  q quit"
+		nav = "↑↓ select  pg↑↓ page  esc unfocus  q quit"
 	case m.view == viewLogs && m.logSelectorOpen:
-		nav = "↑↓ select  d toggle  enter focus  m/esc back  q quit"
+		nav = "↑↓ select  pg↑↓ page  d toggle  enter focus  m/esc back  q quit"
 	case m.view == viewLogs:
-		nav = "←→ views  ↑↓ select  enter focus  m selector  d hide  q quit"
+		nav = "←→ views  ↑↓ select  pg↑↓ page  enter focus  m selector  d hide  q quit"
 	case m.view == viewServers:
-		nav = "←→ views  ↑↓ sel  enter connect  d disconnect  e edit  q quit"
-		if len(m.servers) == 0 {
-			nav = "e add server  ←→ views  q quit"
-		}
+		nav = "←→ views  ↑↓ server  pg↑↓ page  enter connect/add  e edit  d disconnect"
 	}
 	var footer string
 	pos := m.selected + 1
 	total := len(m.containers)
+	if m.view == viewServers {
+		total = len(m.servers) + 1
+	}
 	footer = fmt.Sprintf(" %d/%d  %s  ", pos, total, nav)
 	panelW := max(m.width-2, 1)
 	head = lipgloss.NewStyle().Bold(true).Width(panelW).Render(truncate(head, panelW))
@@ -92,7 +93,7 @@ func (m *Model) emptyView() string {
 		return m.viewServers(max(m.height-4, 1), w)
 	}
 	msg := "no containers — connect to a server via the servers view (←→ to navigate)"
-	return lipgloss.NewStyle().Width(w).Render(msg)
+	return fitHeight(lipgloss.NewStyle().Width(w).Render(truncate(msg, w)), w, m.height)
 }
 
 func (m *Model) viewPS(bodyHeight, panelW int) string {
@@ -131,7 +132,7 @@ func (m *Model) viewPS(bodyHeight, panelW int) string {
 	body := make([]string, 0, bodyHeight)
 	body = append(body, vl+style.Render(truncate(psRow("    ", "RT", "NAME", "ID", "IMAGE", "STATE", "STATUS"), innerW))+vl)
 
-	start, end := visibleRange(len(m.containers), max(bodyHeight-3, 1), m.selected)
+	start, end := visibleRange(len(m.containers), m.pageSize(), m.selected)
 	for i := start; i < end; i++ {
 		key := m.containers[i]
 		cn := m.containerName(i)
@@ -172,14 +173,9 @@ func visibleRange(total, capacity, selected int) (int, int) {
 	if capacity >= total {
 		return 0, total
 	}
-	start := selected - capacity/2
-	if start < 0 {
-		start = 0
-	}
-	if start+capacity > total {
-		start = total - capacity
-	}
-	return start, start + capacity
+	selected = max(0, min(selected, total-1))
+	start := selected / capacity * capacity
+	return start, min(start+capacity, total)
 }
 
 func formatBytes(b uint64) string {
@@ -330,7 +326,7 @@ func (m *Model) viewStats(bodyHeight, panelW int) string {
 	body := []string{
 		vl + style.Render(truncate(fmt.Sprintf("    %-8s %-22s %6s %6s %-16s %-20s %-10s %5s %10s %10s", "RT", "NAME", "CPU", "MEM%", "MEM", "STATUS", "UPTIME", "PIDS", "NET", "BLK"), innerW)) + vl,
 	}
-	start, end := visibleRange(len(m.containers), max(bodyHeight-3, 1), m.selected)
+	start, end := visibleRange(len(m.containers), m.pageSize(), m.selected)
 	for i := start; i < end; i++ {
 		name := m.containers[i]
 		s := m.stats[name]

@@ -11,7 +11,7 @@ import (
 
 func TestRunConfigInitCreatesConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "ctrwatch.yaml")
-	input := strings.NewReader("n\nprod-api\n/run/user/1000/podman/podman.sock\napi, worker\ndev, prod\nn\n")
+	input := strings.NewReader("n\nprod-api\n/run/user/1000/podman/podman.sock\napi, worker\n\nn\n")
 	var output strings.Builder
 
 	if err := runConfigInit([]string{"--output", path}, input, &output); err != nil {
@@ -29,7 +29,7 @@ func TestRunConfigInitCreatesConfig(t *testing.T) {
 	if !slices.Equal(got.Containers, []string{"api", "worker"}) {
 		t.Fatalf("containers = %v", got.Containers)
 	}
-	if !slices.Equal(got.Tags, []string{"dev", "prod"}) {
-		t.Fatalf("tags = %v", got.Tags)
+	if got.Tag != "default" {
+		t.Fatalf("tag = %v", got.Tag)
 	}
 }

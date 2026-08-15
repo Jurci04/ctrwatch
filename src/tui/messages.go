@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"ctrwatch/src/config"
 	"ctrwatch/src/runtime"
 	"ctrwatch/src/ssh"
 )
@@ -12,6 +13,7 @@ const (
 	viewPS
 	viewStats
 	viewServers
+	viewCount
 )
 
 type logBatchMsg []runtime.LogLine
@@ -44,13 +46,13 @@ type serverStateTickMsg struct{}
 
 type serverConnectMsg struct {
 	serverIdx int
+	server    config.Server
 	endpoints []ssh.ResolvedServer
 	err       error
 }
 
 type visibleLogLine struct {
-	text   string
-	stderr bool
+	text string
 }
 
 type containerListItem struct {

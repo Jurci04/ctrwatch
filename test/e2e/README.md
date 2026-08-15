@@ -64,7 +64,7 @@ servers:
     containers:
       - ctrwatch-podman-api
       - ctrwatch-podman-worker
-    tags: [podman]
+    tag: podman
 ```
 
 Run CLI checks:
@@ -100,13 +100,13 @@ servers:
     socket: /var/run/docker.sock
     containers:
       - docker-container-name
-    tags: [mixed]
+    tag: mixed
   - host: localhost
     socket: /run/user/$(id -u)/podman/podman.sock
     containers:
       - ctrwatch-podman-api
       - ctrwatch-podman-worker
-    tags: [mixed]
+    tag: mixed
 EOF
 
 CTRWATCH_CONFIG=/tmp/ctrwatch-mixed.yaml ./ctrwatch stats @mixed
@@ -122,7 +122,7 @@ servers:
     socket: /run/user/1000/podman/podman.sock
     containers:
       - api
-    tags: [podman-remote]
+    tag: podman-remote
 ```
 
 Cleanup:

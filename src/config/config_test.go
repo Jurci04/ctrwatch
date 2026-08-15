@@ -13,7 +13,7 @@ func TestLoadPreservesBlankSocketAndValidates(t *testing.T) {
 servers:
   - host: localhost
     containers: [api]
-    tags: [dev]
+    tag: dev
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -31,16 +31,16 @@ servers:
 	}
 }
 
-func TestMergeServerReplacesLocalAndDedupesContainers(t *testing.T) {
+func TestMergeServerAddsLocalAndDedupesContainers(t *testing.T) {
 	cfg := &Config{Servers: []Server{{
 		Containers: []string{"old"},
-		Tags:       []string{"dev"},
+		Tag:        "dev",
 	}}}
 
 	MergeServer(cfg, Server{
 		Host:       "127.0.0.1",
 		Containers: []string{"worker", "api", "api"},
-		Tags:       []string{"dev"},
+		Tag:        "dev",
 	})
 
 	if len(cfg.Servers) != 1 {
@@ -50,7 +50,7 @@ func TestMergeServerReplacesLocalAndDedupesContainers(t *testing.T) {
 	if server.Host != "localhost" {
 		t.Fatalf("host = %q, want localhost", server.Host)
 	}
-	if !slices.Equal(server.Containers, []string{"api", "worker"}) {
+	if !slices.Equal(server.Containers, []string{"api", "old", "worker"}) {
 		t.Fatalf("containers = %v", server.Containers)
 	}
 }

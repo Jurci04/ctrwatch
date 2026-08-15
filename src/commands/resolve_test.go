@@ -20,7 +20,7 @@ servers:
   - host: localhost
     socket: %s
     containers: [api, worker]
-    tags: [dev]
+    tag: dev
 `, socket)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +49,11 @@ servers:
   - host: localhost
     socket: %s
     containers: [docker-api]
-    tags: [dev]
+    tag: dev
   - host: localhost
     socket: %s
     containers: [podman-api]
-    tags: [dev]
+    tag: dev
 `, dockerSocket, podmanSocket)), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestResolveTaggedServersNoMatch(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`
 servers:
   - containers: [api]
-    tags: [dev]
+    tag: dev
 `), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -14,70 +14,77 @@ func (m *Model) viewServers(bodyHeight, panelW int) string {
 	if m.setupActive {
 		return m.viewConfigSetup(bodyHeight, innerW)
 	}
-	if len(m.servers) == 0 {
-		return lipgloss.NewStyle().Width(innerW).
-			Italic(true).Foreground(lipgloss.Color("8")).
-			Render("no servers configured — press e to add one")
-	}
-
 	color := panelColors[viewServers]
 	bStyle := lipgloss.NewStyle().Foreground(color)
 	vl := bStyle.Render("│")
 	hl := bStyle.Render(strings.Repeat("─", innerW))
 	top, bottom := boxBorder(" Servers ", innerW)
 	top, bottom = bStyle.Render(top), bStyle.Render(bottom)
-	body := make([]string, 0, bodyHeight)
-	body = append(body, vl+lipgloss.NewStyle().Width(innerW).Render(
-		fmt.Sprintf("%-3s %-20s %-28s %-6s %s", "#", "HOST", "SOCKET", "STATUS", "CONTAINERS"))+vl)
-	body = append(body, vl+lipgloss.NewStyle().Width(innerW).Render(hl)+vl)
-
-	for i, s := range m.servers {
+	header := fmt.Sprintf("%-14s %-18s %-24s %-6s %s", "TAG", "HOST", "SOCKET", "STATUS", "CONTAINERS")
+	body := []string{
+		vl + lipgloss.NewStyle().Width(innerW).Render(truncate(header, innerW)) + vl,
+		vl + lipgloss.NewStyle().Width(innerW).Render(hl) + vl,
+	}
+	start, end := visibleRange(len(m.servers)+1, m.pageSize(), m.selected)
+	for i := start; i < end; i++ {
+		if i == len(m.servers) {
+			marker := "  "
+			if i == m.selected {
+				marker = "● "
+			}
+			body = append(body, vl+lipgloss.NewStyle().Width(innerW).Render(marker+"＋ Add server")+vl)
+			continue
+		}
+		s := m.servers[i]
 		host := s.Host
 		if host == "" {
 			host = "localhost"
 		}
-		st := "○"
-		serverState := m.serverStates[i].status
-		if len(m.serverStates[i].sessions) > 0 && m.serverStates[i].sessions[0] != nil {
-			serverState = m.serverStates[i].sessions[0].State()
-		}
-		switch serverState {
-		case "connected":
-			st = "●"
-		case "connecting":
-			st = "⋯"
-		case "reconnecting":
-			st = "↻"
-		case "error":
-			st = "✕"
-		case "failed":
-			st = "!"
-		}
-		sock := truncate(s.Socket, 28)
-		containers := strings.Join(s.Containers, ", ")
+		st := serverStatusIcon(m.serverStates[i])
 		marker := "  "
 		if i == m.selected {
 			marker = "● "
 		}
-		row := fmt.Sprintf("%s%-3d %-20s %-28s  %-6s %s", marker, i+1, host, sock, st, containers)
+		row := fmt.Sprintf("%s%-14s %-18s %-24s  %-6s %s", marker, tagName(s), host, truncate(s.Socket, 24), st, strings.Join(s.Containers, ", "))
 		body = append(body, vl+lipgloss.NewStyle().Width(innerW).Render(truncate(row, innerW))+vl)
 	}
-
 	if m.selected < len(m.serverStates) && m.serverStates[m.selected].err != "" {
-		body = append(body, vl+lipgloss.NewStyle().Width(innerW).Foreground(lipgloss.Color("9")).
-			Render(truncate("last error: "+m.serverStates[m.selected].err, innerW))+vl)
+		body = append(body, vl+lipgloss.NewStyle().Width(innerW).Foreground(lipgloss.Color("9")).Render(truncate("last error: "+m.serverStates[m.selected].err, innerW))+vl)
 	}
-
 	body = padBody(body, innerW, bodyHeight, vl)
 	body = append([]string{top}, body...)
 	body = append(body, bottom)
 	return strings.Join(body, "\n")
 }
 
+func serverStatusIcon(state serverState) string {
+	status := state.status
+	if len(state.sessions) > 0 && state.sessions[0] != nil {
+		status = state.sessions[0].State()
+	}
+	switch status {
+	case "connected":
+		return "●"
+	case "connecting":
+		return "⋯"
+	case "reconnecting":
+		return "↻"
+	case "error":
+		return "✕"
+	case "failed":
+		return "!"
+	default:
+		return "○"
+	}
+}
+
 func (m *Model) viewConfigSetup(bodyHeight, innerW int) string {
-	labels := []string{"Host", "Socket", "Containers", "Tags"}
+	if m.setupContainerPicker {
+		return m.viewContainerPicker(bodyHeight, innerW)
+	}
+	labels := []string{"Tag", "Host", "Socket", "Containers"}
 	lines := make([]string, 0, bodyHeight)
-	lineStyle := lipgloss.NewStyle().Foreground(panelColors[viewServers])
+	lineStyle := lipgloss.NewStyle().Foreground(panelColors[m.view])
 	var title string
 	if m.setupEditIdx >= 0 {
 		s := m.servers[m.setupEditIdx]
@@ -101,11 +108,11 @@ func (m *Model) viewConfigSetup(bodyHeight, innerW int) string {
 		lines = append(lines, field)
 	}
 
-	if m.setupField == 1 && len(m.detectedSocks) > 0 && config.IsLocalHost(m.setupInputs[0].Value()) {
+	if m.setupField == 2 && len(m.detectedSocks) > 0 && config.IsLocalHost(m.setupInputs[1].Value()) {
 		lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(
 			"   detected: "+strings.Join(m.detectedSocks, ", ")))
 	}
-	if m.setupField == 0 && len(m.setupHosts) > 0 {
+	if m.setupField == 1 && len(m.setupHosts) > 0 {
 		lines = append(lines, lipgloss.NewStyle().Foreground(lipgloss.Color("8")).Render(
 			fmt.Sprintf("   SSH aliases: %d available (ctrl+a to cycle)", len(m.setupHosts))))
 	}
@@ -116,12 +123,37 @@ func (m *Model) viewConfigSetup(bodyHeight, innerW int) string {
 	lines = append(lines, "")
 	lines = append(lines, lipgloss.NewStyle().Italic(true).Foreground(lipgloss.Color("8")).
 		Render("tab next · ctrl+a aliases · ctrl+p discover · enter save · esc cancel"))
-	lipW := lipgloss.NewStyle().Width(innerW)
-	for len(lines) < bodyHeight {
-		lines = append(lines, lipW.Render(""))
+	return padLines(lines, bodyHeight, innerW)
+}
+
+func (m *Model) viewContainerPicker(bodyHeight, innerW int) string {
+	lines := []string{lipgloss.NewStyle().Bold(true).Render("Select containers"), ""}
+	start, end := visibleRange(len(m.setupContainerNames), m.pageSize(), m.setupContainerIdx)
+	for i := start; i < end; i++ {
+		marker := "  "
+		if i == m.setupContainerIdx {
+			marker = "● "
+		}
+		checked := "[ ]"
+		if m.setupContainerOn[m.setupContainerNames[i]] {
+			checked = "[x]"
+		}
+		lines = append(lines, fmt.Sprintf("%s%s %s", marker, checked, m.setupContainerNames[i]))
 	}
-	if len(lines) > bodyHeight {
-		lines = lines[:bodyHeight]
+	lines = append(lines, "", "↑↓ select · PgUp/PgDn page · d toggle · enter apply · esc cancel")
+	return padLines(lines, bodyHeight, innerW)
+}
+
+func padLines(lines []string, height, width int) string {
+	style := lipgloss.NewStyle().Width(width)
+	for i := range lines {
+		lines[i] = style.Render(truncate(lines[i], width))
+	}
+	for len(lines) < height {
+		lines = append(lines, style.Render(""))
+	}
+	if len(lines) > height {
+		lines = lines[:height]
 	}
 	return strings.Join(lines, "\n")
 }

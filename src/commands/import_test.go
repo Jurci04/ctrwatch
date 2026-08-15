@@ -103,7 +103,7 @@ services:
 		t.Fatal(err)
 	}
 
-	if err := RunImport([]string{"--output", configPath, "--tag", "dev", composePath}); err != nil {
+	if err := RunImport([]string{"--output", configPath, composePath}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -121,7 +121,7 @@ services:
 	if !slices.Equal(server.Containers, []string{"web"}) {
 		t.Fatalf("containers = %v, want [web]", server.Containers)
 	}
-	if !slices.Equal(server.Tags, []string{"dev"}) {
-		t.Fatalf("tags = %v, want [dev]", server.Tags)
+	if server.Tag != "default" {
+		t.Fatalf("tag = %v, want default", server.Tag)
 	}
 }

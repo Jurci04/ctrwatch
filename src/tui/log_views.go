@@ -78,16 +78,29 @@ func (m *Model) viewLogPanels(bodyHeight, panelW int) string {
 	if len(active) == 0 {
 		return lipgloss.NewStyle().Width(max(panelW-2, 1)).Render("all hidden — press d to show")
 	}
+	selected := 0
+	for i, name := range active {
+		if name == m.containers[m.selected] {
+			selected = i
+			break
+		}
+	}
+	start, end := visibleRange(len(active), m.pageSize(), selected)
+	active = active[start:end]
 	innerW := max(panelW-2, 1)
-	bodyRows := max(bodyHeight/len(active)-2, 0)
+	panelHeight := bodyHeight / len(active)
+	extraRows := bodyHeight % len(active)
 
 	var panels []string
 	for i, name := range active {
 		idx := m.indexOfContainer(name)
-		contentHeight := bodyRows
-		color := panelColors[i%len(panelColors)]
-		selected := name == m.containers[m.selected]
-		bStyle := lipgloss.NewStyle().Foreground(color).Bold(selected)
+		contentHeight := max(panelHeight-2, 0)
+		if i < extraRows {
+			contentHeight++
+		}
+		color := panelColors[(start+i)%len(panelColors)]
+		isSelected := name == m.containers[m.selected]
+		bStyle := lipgloss.NewStyle().Foreground(color).Bold(isSelected)
 		vl := bStyle.Render("│")
 
 		title := fmt.Sprintf(" [%s] %s", m.containerRuntime(idx), m.containerName(idx))
@@ -137,8 +150,7 @@ func (m *Model) viewLogSelector(bodyHeight, panelW int) string {
 	innerW := max(panelW-2, 1)
 	n := len(m.containers)
 	contentHeight := max(bodyHeight-1, 0)
-	cap := max(contentHeight-2, 1)
-	start, end := visibleRange(n, cap, m.selected)
+	start, end := visibleRange(n, m.pageSize(), m.selected)
 	lines := make([]string, 0, end-start+2)
 	lines = append(lines, " Containers (select which to show)")
 	lines = append(lines, strings.Repeat("─", innerW))

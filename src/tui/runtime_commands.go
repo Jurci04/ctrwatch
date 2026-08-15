@@ -3,8 +3,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
+	"ctrwatch/src/config"
 	"ctrwatch/src/runtime"
 	"ctrwatch/src/ssh"
 
@@ -165,19 +167,78 @@ func listenStats(ch <-chan map[string]*runtime.ContainerStats) tea.Cmd {
 }
 
 func (m *Model) connectToServer(serverIdx int) tea.Cmd {
+	server := m.servers[serverIdx]
 	return func() tea.Msg {
-		s := m.servers[serverIdx]
-		endpoints, err := ssh.ResolveServer(s)
+		endpoints, err := ssh.ResolveServer(server)
 
 		if err != nil {
-			return serverConnectMsg{serverIdx: serverIdx, err: err}
+			return serverConnectMsg{serverIdx: serverIdx, server: server, err: err}
 		}
 
 		return serverConnectMsg{
 			serverIdx: serverIdx,
+			server:    server,
 			endpoints: endpoints,
 		}
 	}
+}
+
+func (m *Model) applyServerConnect(msg serverConnectMsg) {
+	if msg.serverIdx < 0 || msg.serverIdx >= len(m.servers) || !sameServer(m.servers[msg.serverIdx], msg.server) {
+		msg.serverIdx = slices.IndexFunc(m.servers, func(server config.Server) bool {
+			return sameServer(server, msg.server)
+		})
+	}
+	if msg.serverIdx < 0 || msg.serverIdx >= len(m.serverStates) {
+		return
+	}
+	if msg.err != nil {
+		// TODO(tui): keep the previous server containers visible and label the
+		// row stale instead of clearing everything on a transient SSH failure.
+		m.serverStates[msg.serverIdx].status = "error"
+		m.serverStates[msg.serverIdx].err = msg.err.Error()
+		m.serverStates[msg.serverIdx].sessions = nil
+		return
+	}
+	state := &m.serverStates[msg.serverIdx]
+	state.sessions = nil
+	for _, endpoint := range msg.endpoints {
+		if endpoint.Session != nil {
+			state.sessions = append(state.sessions, endpoint.Session)
+		}
+	}
+	state.status = "connected"
+	if len(state.sessions) > 0 {
+		state.status = state.sessions[0].State()
+	}
+	state.err = ""
+	state.containerStart = len(m.containers)
+	state.containerCount = 0
+	for _, endpoint := range msg.endpoints {
+		for _, name := range endpoint.Containers {
+			key := m.taggedContainerKey(tagName(msg.server), endpoint.Runtime, name)
+			m.containers = append(m.containers, key)
+			m.containerNames = append(m.containerNames, name)
+			m.containerRuntimes = append(m.containerRuntimes, endpoint.Runtime)
+			m.clients = append(m.clients, endpoint.Client)
+			m.lines[key] = nil
+			go m.streamLogs(endpoint.Client, key, name)
+			state.containerCount++
+		}
+	}
+}
+
+func sameServer(a, b config.Server) bool {
+	return a.Host == b.Host && a.Socket == b.Socket && a.Tag == b.Tag && slices.Equal(a.Containers, b.Containers)
+}
+
+func (m *Model) taggedContainerKey(tag, runtimeName, name string) string {
+	base := tag + "/" + containerKey(runtimeName, name)
+	key := base
+	for suffix := 2; slices.Contains(m.containers, key); suffix++ {
+		key = fmt.Sprintf("%s#%d", base, suffix)
+	}
+	return key
 }
 
 func (m *Model) fetchContainers() tea.Cmd {

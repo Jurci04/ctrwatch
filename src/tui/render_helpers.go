@@ -91,7 +91,7 @@ func visibleLogLines(buf []runtime.LogLine, limit, width int) []visibleLogLine {
 		if txt == "" {
 			continue
 		}
-		lines = append(lines, visibleLogLine{text: txt, stderr: buf[i].Stream == 2})
+		lines = append(lines, visibleLogLine{text: txt})
 	}
 	for i, j := 0, len(lines)-1; i < j; i, j = i+1, j-1 {
 		lines[i], lines[j] = lines[j], lines[i]
